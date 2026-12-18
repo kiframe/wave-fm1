@@ -202,6 +202,7 @@ static uint32_t delay_samples(void)
 /* process the three buses for one block; sends in, wet out (stereo). The LFOs (chorus, reverb line)
  * are computed per block and ramped: no sine per sample */
 #define HALF0(v) ((v) >= 0 ? (v) >> 1 : -(-(v) >> 1))   /* v / 2 towards zero */
+static int32_t wx_rlp;
 static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t *rev_in, int32_t *wet_l,
                      int32_t *wet_r, uint32_t n)
 {
@@ -246,11 +247,19 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
         dly_buf[fx.dly_w & (DLY_LEN - 1u)] =
             (int16_t)clamp((dly_in[i] >> 1) + mulq15(fx.dly_lp, fb), -32768, 32767);
         fx.dly_w++;
+        if (wx.width < 127u) {                          /* (wx.h) the chorus' width */
+            int32_t md = (yl + yr) >> 1;
+            yl = md + (yl - md) * wx.width / 127, yr = md + (yr - md) * wx.width / 127;
+        }
         x = mulq15(x << 1, dmix);
         yl += x;
         yr += x;
         /* reverb: two diffusers, then the four lines */
         a = mulq15(rev_in[i], 13000);
+        if (wx.locut < 127u) {                          /* (wx.h) the reverb's lows */
+            wx_rlp += ((a << 4) - wx_rlp) >> 5;
+            a -= (wx_rlp >> 4) * (127 - wx.locut) / 127;
+        }
         {
             int16_t *c = rev_ap;
             for (k = 0; k < 2u; k++) {
@@ -672,12 +681,14 @@ static void mix_part_run(track_t *t, uint32_t n, mixacc_t *mx, int32_t *b)
     uint32_t i;
     int32_t g0 = 32767 - t->att, g1 = gain_next(t);
     if (track_render(t, b, n))
-        t->tail = t->p[P_ITYPE] ? 64 : 16, t->ins_xt = 0;              /* blocks of DIST / INSERT state to run out after the last
+        t->tail = wfx_on(t) ? 255 : t->p[P_ITYPE] ? 64 : 16, t->ins_xt = 0;              /* blocks of DIST / INSERT state to run out after the last
                                                          * voice (the INSERT's: 46 ms, a flanger's feedback) */
-    else if ((!t->tail || !(t->p[P_DIST] | t->p[P_ITYPE]) || !--t->tail) && !slicer_busy(t) &&
+    else if ((!t->tail || !(t->p[P_DIST] | t->p[P_ITYPE] | wfx_on(t)) || !--t->tail) && !slicer_busy(t) &&
              !(t->ins_run && t->ins_res > 16u && t->ins_xt < 255u && ++t->ins_xt)) {   /* (2.6: the INSERT's DC
                                                          * blocker run out first, up to 255 blocks more: no step) */
         slicer_track(t, 0, n);                          /* (the SLICER's step clock runs on) */
+        if (wfx[t - trk].on)
+            wfx_rest(t);
         if (t->ins_run && !t->p[P_ITYPE])
             ins_rest(t);                                /* TYPE OFF while silent: no fade-out left for the next note */
         return;
@@ -695,6 +706,8 @@ static void mix_part_run(track_t *t, uint32_t n, mixacc_t *mx, int32_t *b)
         int32_t ga = mulq15(g0, duck.g0), gb = mulq15(g1, duck.g1);   /* mute x duck, ramped over the block */
         xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);   /* sends: loud chords at a high LEVEL */
         track_dist(t, b, n);
+        if (wfx_on(t))
+            wave_fx(t, b, n);                           /* the WAVE sounds' effects (wave_fx.c) */
         if (t->p[P_ITYPE] | t->ins_run) {
             track_insert(t, b, n);                      /* the INSERT (2.6): off, nothing */
             t->ins_res = (uint16_t)(b[n - 1u] < 0 ? (-b[n - 1u] > 65535 ? 65535 : -b[n - 1u])
@@ -802,7 +815,7 @@ static void dust_process(int32_t *l, int32_t *r, uint32_t n)
 static void djf_process(int32_t *l, int32_t *r, uint32_t n)
 {
     tsvf_t c;
-    if (!djf_block(&djf, song.g[G_FILT], &c, 40))
+    if (!djf_block(&djf, song.g[G_FILT], &c, wv_djq))
         return;
     djf_run(&djf, &c, l, n, 0);
     djf_run(&djf, &c, r, n, 1);

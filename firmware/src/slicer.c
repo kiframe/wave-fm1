@@ -26,6 +26,7 @@
 enum { SL_OFF, SL_GATE, SL_STUT };      /* P_SLCR (params.c N_SLCR) */
 
 /* bit k = step k: 1 = 'x' (open / live), 0 = '.' (closed / repeat) */
+#include "wave_fx.c"                                    /* the WAVE sounds' effects */
 static const uint16_t SL_PAT[SL_NPAT] = {
     0x5555,   /*  1 x.x.x.x.x.x.x.x. */
     0xB6DB,   /*  2 xx.xx.xx.xx.xx.x */
@@ -181,7 +182,7 @@ static void slicer_drums(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dly, u
     const track_t *t = TDRUM;
     const sl_t *s = &sl[TRK_DRUM];
     uint32_t i;
-    if (t->p[P_SLCR] == SL_OFF && !s->gc && !s->w) {
+    if (t->p[P_SLCR] == SL_OFF && !s->gc && !s->w && !wfx_on(t)) {
         slicer_track(t, 0, n);
         drums_render(ml, mr, rev, dly, n);
         return;
@@ -189,6 +190,8 @@ static void slicer_drums(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dly, u
     for (i = 0; i < n; i++)
         sl_dbuf[i] = 0;
     drums_render_mono(sl_dbuf, n);
+    if (wfx_on(t))
+        wave_fx(&trk[TRK_DRUM], sl_dbuf, n);
     slicer_track(t, sl_dbuf, n);
     {
         int32_t send = send_thr(song.g[G_DRREV] * 258, thr_rev), dsend = send_thr(song.g[G_DRDLY] * 258, thr_dly), pan = t->p[P_PAN];

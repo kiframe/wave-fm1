@@ -169,6 +169,7 @@ UI_SMALL static void felucca_init(void)
     uint32_t i;
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;
+    wx_defaults();                            /* (wx.h) */
     fm6_init();                               /* every part's FM6 patch: the init voice */
     for (i = 0; i < NTRK; i++) {
         track_t *t = &trk[i];
@@ -196,6 +197,7 @@ UI_SMALL static void felucca_init(void)
     song.g[G_FXFADE] = fxfade;                        /* (2.7.2) GLO > MASTER 2: the punch-in FX fade */                    /* (2.7) GLO > MIDI 3: FX CH */   /* settings of the FM-1) */
     layers_init();                            /* the panel's layer buttons for the keys (ui_layers.c) */
     go_home();
+    wave_home();                              /* the WAVE sound's own screen first (ui_wave.c) */
     ui.force = 1;
 }
 
@@ -210,7 +212,7 @@ UI_SMALL static void fm1_main(void)
 #endif
     settings_init();
     lcd_init();
-    sloop_splash();                                     /* the SLOOP logo (splash.c) */
+    wave_splash();                                      /* (splash.c; SLOOP's logo: sloop_splash) */
     if (felucca_dbg.magic != DBG_MAGIC) {
         memset(&felucca_dbg, 0, sizeof felucca_dbg);
         felucca_dbg.magic = DBG_MAGIC;
@@ -351,6 +353,9 @@ UI_SMALL static void fm1_main(void)
         ui_input();
         felucca_dbg.stage = 2;
         ui_leds();
+        for (uint32_t wi = 0; wi < NPART; wi++)      /* WAVE: a frame of the part's table, when it changed */
+            if (trk[wi].engine == 2u && eng_arena_own[wi] == 3u)
+                wv_service(&trk[wi]);
         ui_draw();
         felucca_dbg.stage = 8;
         autosave_tick();                                /* the working project into flash, when quiet */

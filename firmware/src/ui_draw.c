@@ -1049,6 +1049,7 @@ UI_SMALL static void ui_timers(void)
 static void vis_draw(void);                     /* ui_vis.c */
 static int vis_shown(void);
 static uint8_t vis_on, vis_shown_last, vis_name_t;   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */
+#include "ui_wave.c"
 UI_SMALL static void ui_draw(void)
 {
     ui.frame++;
@@ -1097,6 +1098,16 @@ UI_SMALL static void ui_draw(void)
     }
     if (rec_shown) {                                    /* back to the page */
         rec_shown = 0;
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        ui.force = 1;
+    }
+    if (wave_screen()) {
+        ui_timers();
+        ui.force = 0;
+        return;
+    }
+    if (wv_shown) {                                     /* back to the other screens */
+        wv_shown = 0;
         lcd_fill(0, 0, 240, 240, C_BLACK);
         ui.force = 1;
     }

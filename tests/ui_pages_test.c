@@ -565,7 +565,11 @@ int main(int argc, char **argv)
     check(ui.hold_kind == 1u && rec_wait == 0, "REC held: the press undone, the clear ring");
     ppm("hold-clear");
     frames(90);                                       /* to the end */
-    check(!trk[0].step[3].n && ui.hold_kind == 0, "REC held to the end: track 1 cleared");
+    check(!trk[0].step[3].n && ui.hold_kind == 1u && ui.hold_all == 1u, "REC held to the end: track 1 cleared, the second ring");
+    trk[1].step[2].n = 1, trk[1].step[2].note[0] = 60, trk[1].step[2].time = ST_NOTE;
+    frames(100);
+    check(!trk[1].step[2].n && ui.hold_kind == 0, "... held on: every track cleared");
+    check(undo_swap(0) && trk[0].step[3].n == 1 && trk[1].step[2].n == 1, "... one undo brings them all back");
     release(B_REC);
     press(B_EDIT); frames(10);
     edges_btn |= BT(B_OCTDN); fm1_in.buttons |= BT(B_OCTDN); frame(); fm1_in.buttons &= ~BT(B_OCTDN); frame();

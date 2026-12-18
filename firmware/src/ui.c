@@ -78,6 +78,7 @@ static struct {
     uint32_t step_sess;          /* SEQ layer: the undo session of this hold */
     uint8_t lock_par;            /* SEQ layer, a step held + KNOB 4: the parameter it locks (the last sound
                                   * parameter a knob changed on a page of the selected track; P_ED_FLT at boot) */
+    uint8_t hold_all;            /* ... REC held on: the second ring, every track */
     uint8_t hold_kind;           /* a hold to confirm: 1 = clear the track (REC), 2 = save (SAVE) */
     uint32_t hold_t0;            /* (ms) */
     uint8_t hold_trk;
@@ -255,6 +256,28 @@ UI_SMALL static void step_clear(step_t *st)
     st->time = ST_REST;
 }
 
+/* REC held past the track's clear: every track cleared, one undo. The three patterns the undo does not hold (seq.c) */
+static struct {
+    uint32_t sess;
+    uint8_t all;                                         /* they were cleared in undo session sess */
+    int16_t len[NTRK];
+    step_t st[NTRK][NSTEP];
+    int8_t micro[NTRK][NSTEP];
+} wipe;
+UI_SMALL static void wipe_swap(uint32_t k)               /* (the audio ISR off) */
+{
+    track_t *t = &trk[k];
+    int16_t len = t->p[P_SLEN];
+    uint32_t i;
+    for (i = 0; i < NSTEP; i++) {
+        step_t x = t->step[i];
+        int8_t m = t->micro[i];
+        t->step[i] = wipe.st[k][i], wipe.st[k][i] = x;
+        t->micro[i] = wipe.micro[k][i], wipe.micro[k][i] = m;
+    }
+    t->p[P_SLEN] = wipe.len[k], wipe.len[k] = len;
+}
+
 /* undo / redo (EDIT + OCT- / OCT+): the marked pattern and the one now swap places */
 UI_SMALL static int undo_swap(int redo)
 {
@@ -279,6 +302,12 @@ UI_SMALL static int undo_swap(int redo)
     t->p[P_SLEN] = undo.len;
     undo.len = len;
     undo.undone = (uint8_t)!redo;
+    if (wipe.all && wipe.sess == undo.sess) {            /* the other three too */
+        uint32_t k;
+        for (k = 0; k < NTRK; k++)
+            if (k != undo.trk)
+                wipe_swap(k);
+    }
     fm1_irq_on();
     sync_reload = 1;
     ui.force = 1;
@@ -578,7 +607,7 @@ UI_SMALL static void go_home(void)
  * writes the sequencer: every pattern is the one the player records or enters. */
 
 /* the parts' sounds at power-on (engine, preset): bass, pad, lead */
-static const uint8_t TRK_DEF[NPART][2] = {{0, 0}, {1, 0}, {4, 5}};   /* ANALOG 808 BOOM, DIGITAL RHODES, SAMPLE LOFI FLUTE */
+static const uint8_t TRK_DEF[NPART][2] = {{2, 5}, {2, 0}, {2, 1}};   /* WAVE: SC BASS, SC PAD, SC LEAD */
 UI_SMALL static uint32_t trk_def_engine(uint32_t i) { return i < NPART ? TRK_DEF[i][0] : 0u; }
 
 UI_SMALL static int seq_is_empty(const track_t *t) { return track_empty(t); }
@@ -665,6 +694,8 @@ UI_SMALL static void apply_preset_to(track_t *t, uint32_t pi)
         }
         preset_extras(t->p, pr);                     /* glide, pitch / LFO modulation, voice mode */
     }
+    if (t->eng_req == WV_ENG)                        /* a WAVE sound: its effects at rest, its kind's filter envelope */
+        wx_rack((uint32_t)(t - trk), WV_PRE[pi % WV_NPRE][1]);
     fm6_track_loaded(t);                             /* FM6: the preset's patch (its PTCH) */
 }
 
@@ -713,50 +744,158 @@ UI_SMALL static void select_engine(uint32_t e)
 enum { BK_BASS, BK_KEYS, BK_ORGAN, BK_PAD, BK_LEAD, BK_PLUCK, BK_STAB, BK_FX };
 static const char *const BANK_KIND[] = {"BASS", "KEYS", "ORGN", "PAD", "LEAD", "PLCK", "STAB", "FX"};
 static const struct { uint8_t kind, e; const char *name; } BANK[] = {
-    {BK_BASS, 0, "808 BOOM"}, {BK_BASS, 0, "808 DIRTY"}, {BK_BASS, 0, "808 SLIDE"}, {BK_BASS, 0, "SUB BASS"},
-    {BK_BASS, 0, "PLUGG BASS"}, {BK_BASS, 0, "REESE"}, {BK_BASS, 0, "WOBBLE"}, {BK_BASS, 0, "ACID 303"},
-    {BK_BASS, 1, "FM BASS"}, {BK_BASS, 2, "CZ BASS"}, {BK_BASS, 6, "FAT BASS"}, {BK_BASS, 0, "FUNK BASS"},
-    {BK_BASS, 5, "WOW BASS"}, {BK_BASS, 3, "GB BASS"}, {BK_BASS, 4, "UP BASS"}, {BK_BASS, 4, "DEEP BASS"},
-    {BK_BASS, ENGI_FM6, "ROUND BASS"}, {BK_BASS, 1, "BASS GTR"}, {BK_BASS, 0, "MONO BASS"},
-    {BK_BASS, ENGI_PHYS, "PLUCK BASS"}, {BK_BASS, 3, "NES BASS"}, {BK_BASS, 0, "SAW BASS"},
-    {BK_KEYS, 1, "RHODES"}, {BK_KEYS, 1, "DX RHODES"}, {BK_KEYS, 1, "WURLI"}, {BK_KEYS, 1, "M1 PIANO"},
-    {BK_KEYS, 1, "AFRO KEYS"}, {BK_KEYS, 4, "GRAND PNO"}, {BK_KEYS, 4, "DUSTY PNO"}, {BK_KEYS, 4, "LOFI KEYS"},
-    {BK_KEYS, 2, "SOFT KEYS"}, {BK_KEYS, 1, "CLAV"}, {BK_KEYS, ENGI_FM6, "TINE EP"}, {BK_KEYS, 1, "FM GRAND"},
-    {BK_ORGAN, 7, "SOUL ORGAN"}, {BK_ORGAN, 7, "GOSPEL"}, {BK_ORGAN, 7, "JAZZ ORGAN"},
-    {BK_ORGAN, 7, "DIRTY B3"}, {BK_ORGAN, 7, "HOUSE ORGN"}, {BK_ORGAN, ENGI_FM6, "DRAWBARS"},
-    {BK_ORGAN, 6, "ACCORDION"}, {BK_ORGAN, 7, "ROCK ORGAN"}, {BK_ORGAN, 7, "CHAPEL"},
-    {BK_ORGAN, 7, "REGGAE ORG"}, {BK_PAD, 0, "WARM PAD"}, {BK_PAD, 6, "SAW PAD"}, {BK_PAD, 1, "GLASS PAD"},
-    {BK_PAD, 0, "DARK STR"}, {BK_PAD, 2, "CZ STRING"}, {BK_PAD, 0, "ATMOS PAD"}, {BK_PAD, 8, "LOFI CLOUD"},
-    {BK_PAD, 8, "VIBE HAZE"}, {BK_PAD, 5, "CHOIR AAH"}, {BK_PAD, 5, "SOUL OOH"}, {BK_PAD, ENGI_FM6, "SOFT PAD"},
-    {BK_PAD, 6, "ENSEMBLE"}, {BK_PAD, 8, "STR CLOUD"}, {BK_PAD, 8, "SHIMMER"}, {BK_PAD, 8, "DRONE"},
-    {BK_PAD, ENGI_PHYS, "BOWED MTL"}, {BK_PAD, ENGI_NOISE, "WIND"}, {BK_PAD, ENGI_PHYS, "CELLO BOW"},
-    {BK_PAD, ENGI_PHYS, "GLASS BOWL"}, {BK_PAD, ENGI_NOISE, "OCEAN"}, {BK_PAD, 2, "CZ PAD"},
-    {BK_PAD, 5, "VOX PAD"}, {BK_PAD, 8, "PNO FREEZE"}, {BK_PAD, 8, "HORN CLOUD"}, {BK_PAD, 0, "SINE PAD"},
-    {BK_PAD, 6, "PULSE PAD"}, {BK_LEAD, 0, "SUPERSAW"}, {BK_LEAD, 0, "G-FUNK LD"}, {BK_LEAD, 6, "SYNC LEAD"},
-    {BK_LEAD, 6, "HOOVER"}, {BK_LEAD, 5, "TALKBOX"}, {BK_LEAD, 3, "GAME LEAD"}, {BK_LEAD, 4, "LOFI FLUTE"},
-    {BK_LEAD, 8, "FLUTE DUST"}, {BK_LEAD, 0, "FAT LEAD"}, {BK_LEAD, 0, "PAN FLUTE"}, {BK_LEAD, 5, "HARMONICA"},
-    {BK_LEAD, ENGI_NOISE, "NZ ARCADE"}, {BK_LEAD, 3, "WAVE LEAD"}, {BK_LEAD, 2, "CZ LEAD"},
-    {BK_LEAD, 5, "ROBOT"}, {BK_LEAD, 0, "PWM LEAD"}, {BK_LEAD, 6, "SQR LEAD"}, {BK_PLUCK, 0, "TRAP PLUCK"},
-    {BK_PLUCK, 2, "RESO PLUCK"}, {BK_PLUCK, 1, "PLUGG BELL"}, {BK_PLUCK, 1, "TRAP BELL"},
-    {BK_PLUCK, 1, "MUSIC BOX"}, {BK_PLUCK, 1, "KALIMBA"}, {BK_PLUCK, 1, "MARIMBA"}, {BK_PLUCK, 4, "VIBES"},
-    {BK_PLUCK, 3, "8BIT ARP"}, {BK_PLUCK, ENGI_FM6, "GLASS BELL"}, {BK_PLUCK, ENGI_FM6, "WOOD BARS"},
-    {BK_PLUCK, ENGI_FM6, "NYLON PICK"}, {BK_PLUCK, 1, "HARP"}, {BK_PLUCK, 1, "STEEL DRUM"},
-    {BK_PLUCK, 1, "GLOCKEN"}, {BK_PLUCK, 1, "CELESTA"}, {BK_PLUCK, 1, "XYLOPHONE"},
-    {BK_PLUCK, ENGI_PHYS, "STR PLUCK"}, {BK_PLUCK, ENGI_PHYS, "SITAR"}, {BK_PLUCK, ENGI_PHYS, "PHYS HARP"},
-    {BK_PLUCK, ENGI_PHYS, "BELL TREE"}, {BK_PLUCK, ENGI_PHYS, "MODAL BAR"}, {BK_PLUCK, ENGI_PHYS, "THUMB PNO"},
-    {BK_PLUCK, ENGI_PHYS, "NYLON GTR"}, {BK_PLUCK, ENGI_PHYS, "STEEL GTR"}, {BK_PLUCK, ENGI_PHYS, "MUTED GTR"},
-    {BK_PLUCK, ENGI_PHYS, "KOTO"}, {BK_PLUCK, ENGI_PHYS, "BANJO"}, {BK_PLUCK, ENGI_PHYS, "TANPURA"},
-    {BK_PLUCK, ENGI_PHYS, "CHIMES"}, {BK_PLUCK, ENGI_PHYS, "BIG BELL"}, {BK_PLUCK, ENGI_PHYS, "VIBRA BAR"},
-    {BK_PLUCK, ENGI_PHYS, "STEEL PAN"}, {BK_PLUCK, ENGI_PHYS, "WOOD BLOCK"}, {BK_PLUCK, 3, "1BIT BEEP"},
-    {BK_PLUCK, 2, "CZ RESO"}, {BK_PLUCK, 1, "TUBE BELL"}, {BK_PLUCK, 1, "FM PLUCK"}, {BK_STAB, 6, "MIN STAB"},
-    {BK_STAB, 6, "MIN7 STAB"}, {BK_STAB, 6, "RAVE STAB"}, {BK_STAB, 6, "DUB CHORD"}, {BK_STAB, 0, "SYN BRASS"},
-    {BK_STAB, 2, "CZ BRASS"}, {BK_STAB, 4, "HORN STAB"}, {BK_STAB, 4, "STRING STB"},
-    {BK_STAB, ENGI_FM6, "BRASS SECT"}, {BK_STAB, 6, "80S POLY"}, {BK_STAB, 3, "CHIP CHORD"},
-    {BK_STAB, 6, "POWER STAB"}, {BK_FX, 4, "SCRATCH"}, {BK_FX, 4, "GM KIT"}, {BK_FX, ENGI_PHYS, "HAND DRUM"},
-    {BK_FX, ENGI_PHYS, "MEMB TOMS"}, {BK_FX, ENGI_NOISE, "RAIN"}, {BK_FX, ENGI_NOISE, "NZ METAL"},
-    {BK_FX, ENGI_PHYS, "TABLA"}, {BK_FX, ENGI_PHYS, "CONGA"}, {BK_FX, ENGI_PHYS, "TIMPANI"},
-    {BK_FX, ENGI_NOISE, "VINYL"}, {BK_FX, ENGI_NOISE, "HISS"}, {BK_FX, ENGI_NOISE, "RISER"},
-    {BK_FX, ENGI_NOISE, "NZ SNARE"}, {BK_FX, ENGI_NOISE, "BITCRUSH"}, {BK_FX, ENGI_NOISE, "RADIO"},
+    {BK_BASS, 0, "808 BOOM"},
+    {BK_BASS, 0, "808 DIRTY"},
+    {BK_BASS, 0, "808 SLIDE"},
+    {BK_BASS, 0, "SUB BASS"},
+    {BK_BASS, 0, "PLUGG BASS"},
+    {BK_BASS, 0, "REESE"},
+    {BK_BASS, 0, "WOBBLE"},
+    {BK_BASS, 0, "ACID 303"},
+    {BK_BASS, 1, "FM BASS"},
+    {BK_BASS, 6, "FAT BASS"},
+    {BK_BASS, 0, "FUNK BASS"},
+    {BK_BASS, 5, "WOW BASS"},
+    {BK_BASS, 3, "GB BASS"},
+    {BK_BASS, ENGI_FM6, "ROUND BASS"},
+    {BK_BASS, 1, "BASS GTR"},
+    {BK_BASS, 0, "MONO BASS"},
+    {BK_BASS, ENGI_PHYS, "PLUCK BASS"},
+    {BK_BASS, 3, "NES BASS"},
+    {BK_BASS, 0, "SAW BASS"},
+    {BK_BASS, 2, "GP BASS"},
+    {BK_BASS, 2, "LX BASS"},
+    {BK_BASS, 2, "SC BASS"},
+    {BK_BASS, 2, "SUB"},
+    {BK_BASS, 2, "ACIDO"},
+    {BK_BASS, 2, "DOBLE"},
+    {BK_KEYS, 1, "RHODES"},
+    {BK_KEYS, 1, "DX RHODES"},
+    {BK_KEYS, 1, "WURLI"},
+    {BK_KEYS, 1, "M1 PIANO"},
+    {BK_KEYS, 1, "AFRO KEYS"},
+    {BK_KEYS, 1, "CLAV"},
+    {BK_KEYS, ENGI_FM6, "TINE EP"},
+    {BK_KEYS, 1, "FM GRAND"},
+    {BK_KEYS, 4, "WAVE KEYS"},
+    {BK_ORGAN, 7, "SOUL ORGAN"},
+    {BK_ORGAN, 7, "GOSPEL"},
+    {BK_ORGAN, 7, "JAZZ ORGAN"},
+    {BK_ORGAN, 7, "DIRTY B3"},
+    {BK_ORGAN, 7, "HOUSE ORGN"},
+    {BK_ORGAN, ENGI_FM6, "DRAWBARS"},
+    {BK_ORGAN, 6, "ACCORDION"},
+    {BK_ORGAN, 7, "ROCK ORGAN"},
+    {BK_ORGAN, 7, "CHAPEL"},
+    {BK_ORGAN, 7, "REGGAE ORG"},
+    {BK_PAD, 0, "WARM PAD"},
+    {BK_PAD, 6, "SAW PAD"},
+    {BK_PAD, 1, "GLASS PAD"},
+    {BK_PAD, 0, "DARK STR"},
+    {BK_PAD, 0, "ATMOS PAD"},
+    {BK_PAD, 8, "WAVE CLOUD"},
+    {BK_PAD, 8, "HAZE"},
+    {BK_PAD, 5, "CHOIR AAH"},
+    {BK_PAD, 5, "SOUL OOH"},
+    {BK_PAD, ENGI_FM6, "SOFT PAD"},
+    {BK_PAD, 6, "ENSEMBLE"},
+    {BK_PAD, 8, "WIDE CLOUD"},
+    {BK_PAD, 8, "SHIMMER"},
+    {BK_PAD, 8, "DRONE"},
+    {BK_PAD, ENGI_PHYS, "BOWED MTL"},
+    {BK_PAD, ENGI_NOISE, "WIND"},
+    {BK_PAD, ENGI_PHYS, "CELLO BOW"},
+    {BK_PAD, ENGI_PHYS, "GLASS BOWL"},
+    {BK_PAD, ENGI_NOISE, "OCEAN"},
+    {BK_PAD, 5, "VOX PAD"},
+    {BK_PAD, 8, "FREEZE"},
+    {BK_PAD, 8, "DARK CLOUD"},
+    {BK_PAD, 0, "SINE PAD"},
+    {BK_PAD, 6, "PULSE PAD"},
+    {BK_PAD, 2, "SC PAD"},
+    {BK_PAD, 2, "GP PAD"},
+    {BK_PAD, 2, "LX PAD"},
+    {BK_PAD, 2, "NIEBLA"},
+    {BK_PAD, 2, "VIDRIO"},
+    {BK_PAD, 2, "CORO"},
+    {BK_LEAD, 0, "SUPERSAW"},
+    {BK_LEAD, 0, "G-FUNK LD"},
+    {BK_LEAD, 6, "SYNC LEAD"},
+    {BK_LEAD, 6, "HOOVER"},
+    {BK_LEAD, 5, "TALKBOX"},
+    {BK_LEAD, 3, "GAME LEAD"},
+    {BK_LEAD, 8, "DUST"},
+    {BK_LEAD, 0, "FAT LEAD"},
+    {BK_LEAD, 0, "PAN FLUTE"},
+    {BK_LEAD, 5, "HARMONICA"},
+    {BK_LEAD, ENGI_NOISE, "NZ ARCADE"},
+    {BK_LEAD, 3, "WAVE LEAD"},
+    {BK_LEAD, 5, "ROBOT"},
+    {BK_LEAD, 0, "PWM LEAD"},
+    {BK_LEAD, 6, "SQR LEAD"},
+    {BK_LEAD, 2, "SC LEAD"},
+    {BK_LEAD, 2, "LX LEAD"},
+    {BK_LEAD, 2, "GP LEAD"},
+    {BK_LEAD, 2, "LASER"},
+    {BK_LEAD, 2, "CAMPANA"},
+    {BK_LEAD, 2, "HILO"},
+    {BK_PLUCK, 0, "TRAP PLUCK"},
+    {BK_PLUCK, 1, "PLUGG BELL"},
+    {BK_PLUCK, 1, "TRAP BELL"},
+    {BK_PLUCK, 1, "MUSIC BOX"},
+    {BK_PLUCK, 1, "KALIMBA"},
+    {BK_PLUCK, 1, "MARIMBA"},
+    {BK_PLUCK, 3, "8BIT ARP"},
+    {BK_PLUCK, ENGI_FM6, "GLASS BELL"},
+    {BK_PLUCK, ENGI_FM6, "WOOD BARS"},
+    {BK_PLUCK, ENGI_FM6, "NYLON PICK"},
+    {BK_PLUCK, 1, "HARP"},
+    {BK_PLUCK, 1, "STEEL DRUM"},
+    {BK_PLUCK, 1, "GLOCKEN"},
+    {BK_PLUCK, 1, "CELESTA"},
+    {BK_PLUCK, 1, "XYLOPHONE"},
+    {BK_PLUCK, ENGI_PHYS, "STR PLUCK"},
+    {BK_PLUCK, ENGI_PHYS, "SITAR"},
+    {BK_PLUCK, ENGI_PHYS, "PHYS HARP"},
+    {BK_PLUCK, ENGI_PHYS, "BELL TREE"},
+    {BK_PLUCK, ENGI_PHYS, "MODAL BAR"},
+    {BK_PLUCK, ENGI_PHYS, "THUMB PNO"},
+    {BK_PLUCK, ENGI_PHYS, "NYLON GTR"},
+    {BK_PLUCK, ENGI_PHYS, "STEEL GTR"},
+    {BK_PLUCK, ENGI_PHYS, "MUTED GTR"},
+    {BK_PLUCK, ENGI_PHYS, "KOTO"},
+    {BK_PLUCK, ENGI_PHYS, "BANJO"},
+    {BK_PLUCK, ENGI_PHYS, "TANPURA"},
+    {BK_PLUCK, ENGI_PHYS, "CHIMES"},
+    {BK_PLUCK, ENGI_PHYS, "BIG BELL"},
+    {BK_PLUCK, ENGI_PHYS, "VIBRA BAR"},
+    {BK_PLUCK, ENGI_PHYS, "STEEL PAN"},
+    {BK_PLUCK, ENGI_PHYS, "WOOD BLOCK"},
+    {BK_PLUCK, 3, "1BIT BEEP"},
+    {BK_PLUCK, 1, "TUBE BELL"},
+    {BK_PLUCK, 1, "FM PLUCK"},
+    {BK_STAB, 6, "MIN STAB"},
+    {BK_STAB, 6, "MIN7 STAB"},
+    {BK_STAB, 6, "RAVE STAB"},
+    {BK_STAB, 6, "DUB CHORD"},
+    {BK_STAB, 0, "SYN BRASS"},
+    {BK_STAB, ENGI_FM6, "BRASS SECT"},
+    {BK_STAB, 6, "80S POLY"},
+    {BK_STAB, 3, "CHIP CHORD"},
+    {BK_STAB, 6, "POWER STAB"},
+    {BK_FX, ENGI_PHYS, "HAND DRUM"},
+    {BK_FX, ENGI_PHYS, "MEMB TOMS"},
+    {BK_FX, ENGI_NOISE, "RAIN"},
+    {BK_FX, ENGI_NOISE, "NZ METAL"},
+    {BK_FX, ENGI_PHYS, "TABLA"},
+    {BK_FX, ENGI_PHYS, "CONGA"},
+    {BK_FX, ENGI_PHYS, "TIMPANI"},
+    {BK_FX, ENGI_NOISE, "VINYL"},
+    {BK_FX, ENGI_NOISE, "HISS"},
+    {BK_FX, ENGI_NOISE, "RISER"},
+    {BK_FX, ENGI_NOISE, "NZ SNARE"},
+    {BK_FX, ENGI_NOISE, "BITCRUSH"},
+    {BK_FX, ENGI_NOISE, "RADIO"},
     {BK_FX, 3, "CHIP NOISE"},
 #if FELUCCA_SLICE
     {BK_FX, ENGI_SLICE, "BREAK 16"}, {BK_FX, ENGI_SLICE, "CHOP 8"}, {BK_FX, ENGI_SLICE, "REVERSE"},

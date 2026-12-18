@@ -17,6 +17,8 @@
 #define DRUM_VOICE_GR(k, g) (g)
 #endif
 #include "drum_synth.c"       /* synthesised kits (DS_KITS) */
+static uint32_t drums_age(void);
+#include "wave_drum.c"        /* the WAVE kits */
 /* P_E0 was unused on the drum track: it holds the kit. 0..4: the GM sample kit and its four
  * treatments (as before: old projects keep their kit), 5..: the synthesised kits, then (2.4) USR1..USR4:
  * a user sample slot as a kit (the web editor's DRUM KIT: a sound per lane, zone lo..hi = the lane's note),
@@ -25,16 +27,19 @@
 #define DRUM_USR (DRUM_SAMPLED + DS_NKITS)
 #define DRUM_PAIR (DRUM_USR + SMP_USER_SLOTS)   /* USR3+4: one kit in two slots (the editor splits it), ~15 s */
 #define DRUM_SYN (DRUM_PAIR + 1u)                /* SLOOP 2.5: SYN1..SYN4, your synthesised kits (drum_synth.c dsu) */
-#define DRUM_KITS (DRUM_SYN + DSU_N)
+#define DRUM_WV (DRUM_SYN + DSU_N)                 /* the WAVE kits (wave_drum.c) */
+#define DRUM_KITS (DRUM_WV + WD_KITS)
 static const char *const DRUM_KIT_NAMES[] = {"ACOUSTIC", "DEEP", "TIGHT", "BRIGHT", "DUST", DS_KIT_NAME_LIST,
                                              "USR1", "USR2", "USR3", "USR4", "USR3+4",
-                                             "SYN1", "SYN2", "SYN3", "SYN4"};
+                                             "SYN1", "SYN2", "SYN3", "SYN4",
+                                             "SCROLL", "GALPON", "LATEX", "HUMO", "HIERRO", "SECO"};
 static const char *const DRUM_KIT_STYLES[] = {"STUDIO", "SOFT", "PUNCHY", "BRIGHT", "DUSTY", DS_KIT_STYLE_LIST,
                                               "YOUR KIT", "YOUR KIT", "YOUR KIT", "YOUR KIT", "BIG KIT",
-                                              "YOUR SYNTH", "YOUR SYNTH", "YOUR SYNTH", "YOUR SYNTH"};
+                                              "YOUR SYNTH", "YOUR SYNTH", "YOUR SYNTH", "YOUR SYNTH",
+                                              "WAVE", "WAVE", "WAVE", "WAVE", "WAVE", "WAVE"};
 _Static_assert(sizeof(DRUM_KIT_NAMES) / sizeof(DRUM_KIT_NAMES[0]) == DRUM_KITS, "a name per kit");
-static uint32_t drum_kit(void) { return (uint32_t)clamp(TDRUM->p[P_E0], 0, DRUM_KITS - 1); }
-#define DRUM_DEFAULT_KIT DRUM_SAMPLED   /* power-on: 808 */
+static uint32_t drum_kit(void) { return (uint32_t)clamp(TDRUM->p[P_E0], DRUM_SAMPLED, DRUM_KITS - 1)   /* (0..4, the sampled kits, are gone: the 808) */; }
+#define DRUM_DEFAULT_KIT DRUM_WV        /* power-on: SCROLL */
 
 static struct {
     voice_t v[NDRUM];
@@ -55,6 +60,7 @@ static struct {
 } drums = {.set = -2};
 
 static int32_t ds_buf[CTL];
+static uint32_t drums_age(void) { return drums.age; }
 
 /* (2.7) LEVEL and PAN glide: a knob's detent (or a new sound's trim) moves a quarter of the way each block of CTL
  * samples (0.73 ms), ~3 ms in all, instead of a step a detent (after JIANT FM 0.6.8, github.com/juanjiant-bit/JIANT:
@@ -269,6 +275,11 @@ static void __attribute__((noinline)) drum_synth_on(uint32_t note, uint32_t vel,
     {
         uint32_t ln = lane_of_note(note);
         tweak = tweak && !DRUM_CLICK(note);
+        if (kit >= DRUM_WV && wd_lane(note) >= 0) {      /* a wavetable piece */
+            drums.synth[i] = 2;
+            wd_on(&wdv[i], kit - DRUM_WV, (uint32_t)wd_lane(note), note, vel, tweak ? drum_tune[ln] * 16 : 0, tweak ? drum_dec[ln] : 0);
+            return;
+        }
         ds_on(&drums.ds[i], snd, crush, note, vel, tweak ? drum_tune[ln] * 16 : 0, tweak ? (uint32_t)(drum_dec[ln] + 4) : 4u);
     }
 }
@@ -297,6 +308,11 @@ static void drum_on(uint32_t note, uint32_t vel)
         drums.hits |= (uint16_t)(1u << lane_of_note(note));
     if (note == 35u || note == 36u)
         drums.kick = 1;                             /* (DUCK) */
+    if (kit >= DRUM_WV) {                           /* a WAVE kit: three pieces, the rest a factory kit's */
+        const dkit_t *u = &DS_KITS[WD_BASE[(kit - DRUM_WV) % WD_KITS] % DS_NKITS];
+        drum_synth_on(note, vel, kit, u->s, u->crush, 1);
+        return;
+    }
     if (kit >= DRUM_SYN) {                          /* SYN1..SYN4: your synthesised kit */
         const dsu_kit_t *u = dsu_kit(kit - DRUM_SYN);
         drum_synth_on(note, vel, kit, u->s, u->crush, 1);
@@ -398,7 +414,7 @@ static inline void drums_mix(int32_t *ml, int32_t *mr, int32_t *rev, int32_t *dl
         uint32_t m = n < CTL ? n : CTL;             /* (the mix runs in blocks of CTL) */
         if (!v->active || !drums.synth[k])
             continue;
-        if (!ds_render(&drums.ds[k], ds_buf, m))
+        if (!(drums.synth[k] == 2u ? wd_render(&wdv[k], ds_buf, m) : ds_render(&drums.ds[k], ds_buf, m)))
             v->active = 0;
         for (i = 0; i < m; i++) {
             int32_t s = mulq15(ds_buf[i], mulq15(lvl, 32767 - drums.a0 - (((drums.a1 - drums.a0) * (int32_t)i) >> CTL_LOG2)));

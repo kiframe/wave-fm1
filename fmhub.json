@@ -1,0 +1,9 @@
+{
+  "what": "A wavetable groovebox: bass, pad, lead and wavetable drums, each sound with its own moving picture. Seven effects a track, a 16-step sequencer on the white keys, arp, scales and chords, LFO, a live page with mutes and beat repeats, 16 saves. A fork of SLOOP. Screen text in Spanish.",
+  "displayname": "WAVE",
+  "author": "Kiframe",
+  "kinds": ["groove", "synth"],
+  "image": "docs/wave/card.png",
+  "color": "#CE68FF",
+  "sounds": "own: wavetables and drums made by its tools; CC0: Versilian Studios VSCO-2 CE and VCSL, Sonic Pi (SLOOP's sample sets); licensed: Greg Sullivan Wurlitzer EP200, CC BY 3.0"
+}

@@ -652,3 +652,6 @@ static void vis_select(int32_t s)
     ui.force = 1;
     settings_later = 1;                                 /* (kept with the settings, once stopped) */
 }
+#include "ui_wview.c"                                  /* the WAVE engine's own views */
+#include "ui_wpage.c"                                  /* ... and their pages: FX, ENV, the drum pieces */
+#include "ui_wmore.c"                                  /* ... SEQ, ARP, ESCALA, LFO, EDIT, LIVE, SAVE */

@@ -2405,7 +2405,7 @@ static void audition_block(void)
 
 static void keyboard_block(void)
 {
-    uint32_t cur = fm1_in.notes, ch = cur ^ kb_prev, k, r;
+    uint32_t cur = wv_keys_off ? 0u : fm1_in.notes, ch = cur ^ kb_prev, k, r;
     audition_block();
     /* (2.7: MUTE mode stays when EDIT is let go, until a black key again: the mutes at hand, live; 2.6 went back to
      * erasing) */

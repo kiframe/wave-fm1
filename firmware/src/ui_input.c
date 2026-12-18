@@ -220,7 +220,7 @@ UI_SMALL static void ui_leds(void)
         led_pos_init();
         ready = 1;
     }
-    led_put(nl, panel.btn[ui.layer != LY_PLAY ? LAYER_BTN[ui.layer] : cur_btn()],
+    led_put(nl, panel.btn[wave_led_btn() >= 0 ? (uint32_t)wave_led_btn() : ui.layer != LY_PLAY ? LAYER_BTN[ui.layer] : cur_btn()],
             ly_lock == LY_PLAY || ((fm1_ms / 300u) & 1u) != 0u || (fm1_in.buttons & ly_bit[ly_lock % LY_COUNT]) != 0u);   /* locked: blinks */
     led_put(nl, panel.btn[B_PLAY], play_led() || (song.playing && !song.rec && ft_on) ||
                                       (ci_on && ci_u % BEAT_U < BEAT_U / 4u));   /* (the count-in's beats) */
@@ -238,6 +238,8 @@ UI_SMALL static void ui_leds(void)
     }
     keys = keys_lit();
     guide = (keys_guide() | keys_notes_dim()) & ~keys;
+    if (wave_led_keys(&keys))                      /* SEQ, LIVE, SAVE of the WAVE sounds: the page's own (ui_wmore.c) */
+        guide = 0;
     back = lights_keys_mask() & ~keys & ~guide;
     for (k = 0; k < 27u; k++) {
         led_put(nl, 14u + k, (int)((keys >> k) & 1u));
@@ -480,6 +482,7 @@ UI_SMALL static void project_new(void)
     TDRUM->p[P_E0] = DRUM_DEFAULT_KIT;
     memset(drum_tune, 0, sizeof drum_tune);             /* (2.7) every drum sound as the kit has it */
     memset(drum_dec, 0, sizeof drum_dec);
+    wx_defaults();
     drum_mute = 0;                                      /* (2.6: the live mutes) */
     for (i = 0; i < G_COUNT; i++)
         if (i != G_SLOT && i != G_DRCH && i != G_SYNC && i != G_MIDI && i != G_ROUTE && (i < G_CH1 || i > G_CHOTH) &&
@@ -776,12 +779,18 @@ UI_SMALL static uint32_t btn_hold(uint32_t *t0, uint32_t label, uint32_t now, in
 /* a layer button tapped (pressed and let go, nothing touched): its pages, as before the layers */
 UI_SMALL static void layer_tap(uint32_t layer)
 {
+    static const uint8_t WPG_OF[LY_COUNT] = {[LY_ERASE] = WPG_EDIT, [LY_ROLL] = WPG_ARP, [LY_STEP] = WPG_SEQ, [LY_SCALE] = WPG_SCL, [LY_MIX] = WPG_LIVE, [LY_SONG] = WPG_SAVE};
+    if (layer < LY_COUNT && WPG_OF[layer] && wave_more(WPG_OF[layer]))   /* the WAVE sounds: the prototype's pages (ui_wmore.c) */
+        return;
     switch (layer) {
     case LY_FX:
-        open_family(FAM_FX);
+        if (!wave_open(0))                                /* (a WAVE sound: its effects, a page each) */
+            open_family(FAM_FX);
         break;
     case LY_ERASE:
     case LY_STEP:
+        if (layer == LY_ERASE && wave_edit())             /* (a WAVE picture: another one; the drums: the next piece) */
+            break;
         if (on_drum_page()) {                             /* DRUMS: GRID -> KIT -> SOUND (2.7) */
             drum_page = (uint8_t)((drum_page + 1u) % 3u);
             ui.force = 1;
@@ -1017,6 +1026,7 @@ UI_SMALL static void rec_knobs(void)
 
 /* REC: acts on the press (no lag). Held 0.7 s the press is undone and a ring fills: held on to the
  * end, the selected track is cleared (EDIT + OCT- brings it back); let go before, nothing happens.
+ * Held on after that, a second ring: every track (the same undo).
  * (SAVE is the SONG layer: ui_layers.c; tapped, layer_tap) */
 UI_SMALL static void holds_input(uint32_t pressed, uint32_t now_ms)
 {
@@ -1039,7 +1049,7 @@ UI_SMALL static void holds_input(uint32_t pressed, uint32_t now_ms)
         song.rec = prev_rec;                              /* a hold: the press is undone */
         rec_wait = prev_wait;
         ui.msg_t = 0;
-        ui.hold_kind = 1;
+        ui.hold_kind = 1, ui.hold_all = 0;
         ui.hold_t0 = now_ms;
         ui.hold_trk = song.sel;
         ui.force = 1;
@@ -1047,21 +1057,40 @@ UI_SMALL static void holds_input(uint32_t pressed, uint32_t now_ms)
     if (ui.hold_kind == 1u && rec_down && now_ms - ui.hold_t0 >= HOLD_CLEAR_MS) {
         track_t *t = &trk[ui.hold_trk % NTRK];
         char b[12] = "1 CLEARED";
-        undo_mark(t, (undo_sess += 4u) | 3u);
+        uint32_t k;
+        if (!ui.hold_all)
+            undo_mark(t, (undo_sess += 4u) | 3u);
         fm1_irq_off();
-        track_defaults_steps(t);
-        t->nheld = 0;                                     /* and the latched arp chord */
-        t->arp_phys = 0;
+        for (k = 0; k < NTRK; k++) {
+            if (ui.hold_all ? k == ui.hold_trk % NTRK : k != ui.hold_trk % NTRK)
+                continue;
+            if (ui.hold_all) {
+                memcpy(wipe.st[k], trk[k].step, sizeof wipe.st[k]);
+                memcpy(wipe.micro[k], trk[k].micro, sizeof wipe.micro[k]);
+                wipe.len[k] = trk[k].p[P_SLEN];
+            }
+            track_defaults_steps(&trk[k]);
+            trk[k].nheld = 0;                             /* and the latched arp chord */
+            trk[k].arp_phys = 0;
+        }
         fm1_irq_on();
-        b[0] = (char)('1' + ui.hold_trk);
-        ui_say("TRACK ", b);
-        ui.hold_kind = 0;
-        rec_on = 0;                                       /* (until REC is up: nothing more) */
         ui.force = 1;
+        if (ui.hold_all) {
+            wipe.all = 1, wipe.sess = undo.sess;
+            ui_message("ALL CLEARED");
+            ui.hold_kind = ui.hold_all = 0;
+            rec_on = 0;                                   /* (until REC is up: nothing more) */
+        } else {
+            wipe.all = 0;
+            b[0] = (char)('1' + ui.hold_trk);
+            ui_say("TRACK ", b);
+            ui.hold_all = 1;                              /* held on: all of them */
+            ui.hold_t0 = now_ms;
+        }
     }
     if (!rec_down) {
         if (ui.hold_kind == 1u) {
-            ui.hold_kind = 0;                             /* let go before the end: nothing */
+            ui.hold_kind = ui.hold_all = 0;               /* let go before the end: nothing (more) */
             ui.force = 1;
         }
         rec_on = 0;
@@ -1117,6 +1146,7 @@ UI_SMALL static void ui_input(void)
     ml_poll();                                          /* MIDI LEARN: a CC came for the picked parameter (2.6) */
     page_fix();                                         /* (a page the track does not have: its neighbour, 2.6) */
     midi_entry();                                       /* (the STEP page's MIDI notes: read every frame, 2.6) */
+    wave_keys(notes);                                   /* SEQ, LIVE, SAVE of the WAVE sounds (ui_wmore.c) */
     if (home == BT_HOLD) {                              /* HOME held: open the menu, or leave it */
         if (ui.menu) {
             menu_close();
@@ -1199,7 +1229,8 @@ UI_SMALL static void ui_input(void)
     }
 #endif
     if (home == BT_TAP) {                               /* HOME acts on release: a hold opens the menu */
-        if (!ui.home && cur_page()->scope == SC_TRK && !vis_on)
+        if (wave_home()) {}                             /* a WAVE part: its screen and views (ui_wave.c) */
+        else if (!ui.home && cur_page()->scope == SC_TRK && !vis_on)
             vis_open();                                 /* HOME on HOME: the visualiser (ui_vis.c) */
         else {
             vis_on = 0;                                 /* (HOME again: back to the TRACKS screen) */
@@ -1250,10 +1281,12 @@ UI_SMALL static void ui_input(void)
             break;
         }
         case B_ENV:
-            open_family(FAM_ENV);
+            if (!wave_open(1))                          /* (a WAVE sound: its envelope, its filter) */
+                open_family(FAM_ENV);
             break;
         case B_LFO:
-            open_family(FAM_LFO);
+            if (!wave_more(WPG_LFO))
+                open_family(FAM_LFO);
             break;
         default:
             break;
@@ -1271,13 +1304,15 @@ UI_SMALL static void ui_input(void)
          * page and TRACKS only (the drum track: its kits); elsewhere a stray turn would throw away the sound
          * being edited. Every detent counts */
         uint32_t total, cur = preset_pos(&total);
-        if (is_drum(TSEL))
-            TDRUM->p[P_E0] = (int16_t)clamp(TDRUM->p[P_E0] + s, 0, DRUM_KITS - 1);
+        if (wave_preset(s)) {}                          /* ui_wpage.c */
+        else if (is_drum(TSEL))
+            wx.d[0][WD_PICK] = wx.d[1][WD_PICK] = wx.d[2][WD_PICK] = 0, TDRUM->p[P_E0] = (int16_t)clamp((int32_t)drum_kit() + s, DRUM_SAMPLED, DRUM_KITS - 1);
         else if (total)
             preset_go((uint32_t)(((int32_t)cur + s % (int32_t)total + (int32_t)total) % (int32_t)total));
     }
     if ((s = panel_enc(EN_ALGO)) != 0 && !ft_on)     /* ALGORITHM: the selected track, on every page (not in a take) */
-        track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
+        track_select(ui.home && wave_mine() ? (song.sel + (s > 0 ? 1u : NTRK - 1u)) % NTRK :     /* (round, on the WAVE screens) */
+                     (uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
     if (vis_shown() && !rec_wait && !ft_on) {           /* the visualiser: SELECT its style; KNOB 1..4 (the TRACKS
                                                          * screen's, out of sight) do nothing */
         if ((s = panel_enc(EN_SELECT)) != 0)
@@ -1285,15 +1320,22 @@ UI_SMALL static void ui_input(void)
         for (k = 0; k < 4u; k++)
             panel_enc(EN_K1 + k);
     }
-    if ((s = panel_enc(EN_SELECT)) != 0 && (rec_wait || ft_on || !page_walk(s))) {   /* SELECT: the pages of the
+    if ((s = panel_enc(EN_SELECT)) != 0 && (rec_wait || ft_on || (ui.home && wave_mine()) || !page_walk(s))) {   /* (our screens: always the tempo) */   /* SELECT: the pages of the
                                                      * family shown, else (and on the REC screen) the tempo */
         song.g[G_BPM] = (int16_t)clamp(song.g[G_BPM] + accel(EN_SELECT, s, 200), GP[G_BPM].min, GP[G_BPM].max);
         ui.bpm_t = 40;                              /* the header's BPM lights up; no message over the header */
+        if (ui.home && wave_mine()) {               /* our screens have no header: say it */
+            char bb[12];
+            fmt_int(bb, song.g[G_BPM]), str_cpy(bb + str_len(bb), " BPM", 5);
+            ui_message(bb);
+        }
     }
     for (k = 0; k < 4u; k++) {
         const page_t *pg = cur_page();
         int16_t *hv;
         if ((s = panel_enc(EN_K1 + k)) == 0)
+            continue;
+        if (wave_turn(k, s))                            /* a page of a WAVE sound (ui_wpage.c) */
             continue;
         if (ui.home || pg->scope == SC_STEP || pg->scope == SC_TRK || page_desc(pg, k, &hv) ||
             (pg->graph == GR_USER && k == 0u)) {     /* (not an empty column, nor "DRUM TRACK") */

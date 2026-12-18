@@ -1059,7 +1059,7 @@ UI_SMALL static void hold_screen_draw(void)
     static uint32_t cache;
     uint32_t span = ui.hold_kind == 1u ? HOLD_CLEAR_MS : HOLD_SAVE_MS, el = fm1_ms - ui.hold_t0;
     int32_t ratio = el >= span ? 1000 : (int32_t)(el * 1000u / span);
-    uint32_t sig = ui.hold_kind * 7u + (uint32_t)ratio / 20u + ui.hold_trk * 131u;
+    uint32_t sig = ui.hold_kind * 7u + (uint32_t)ratio / 20u + ui.hold_trk * 131u + ui.hold_all * 4099u;
     char b[24];
     if (!layer_shown) {
         lcd_fill(0, 0, 240, 240, C_BLACK);
@@ -1086,6 +1086,8 @@ UI_SMALL static void hold_screen_draw(void)
     if (ui.hold_kind == 1u) {
         str_cpy(b, "track 1", sizeof b);
         b[6] = (char)('1' + ui.hold_trk);
+        if (ui.hold_all)
+            str_cpy(b, "all tracks", sizeof b);
     } else {
         str_cpy(b, "section A", sizeof b);
         b[8] = (char)('A' - 1 + clamp(song.g[G_SLOT], 1, 4));

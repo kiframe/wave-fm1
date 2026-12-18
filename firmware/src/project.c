@@ -24,7 +24,9 @@
 #ifndef UI_SMALL                 /* (2.7) compiled for size: not the audio path (gfx.c UI_SMALL); the host tests: nothing */
 #define UI_SMALL
 #endif
-#define PROJ_MAGIC 0x46554E36u                 /* "FUN6": format 5 + the 2.6 parameters, nudge and condition in a byte */
+#define PROJ_MAGIC_S 0x46554E36u               /* "FUN6", SLOOP's: format 5 + the 2.6 parameters, nudge and condition in a byte */
+#define PROJ_MAGIC 0x46554E37u                 /* "FUN7", written here: format 6 with the WAVE sounds' effects and drum pieces
+                                                * (wx_put). SLOOP refuses it instead of reading their bytes as parameters */
 #define PROJ_MAGIC_V5 0x46554E35u              /* "FUN5": format 4 + per-step nudge, parameter locks, fill conditions (SLOOP 2.4) */
 #define PROJ_MAGIC_V4 0x46554E34u              /* "FUN4": four tracks, P_COUNT parameters each, 10-byte steps; read only */
 #define PROJ_MAGIC_V3 0x46554E33u              /* "FUN3": SLOOP 1.x; read only */
@@ -64,9 +66,11 @@ typedef struct {
     proj_trk_t t[NTRK];
     uint32_t sum;
 } project_t;
+/* a parameter kept in 16 bits whose values fit 7: its high byte is free, wx goes there (a marker, then wx_t) */
+static int pt_spare(uint32_t id) { return id < PROJ_NC6 && TP[id].min >= 0 && TP[id].max <= 127; }
 static int16_t pt_get(const proj_trk_t *t, uint32_t id)   /* p[id] of a stored track */
 {
-    return id < PROJ_NC6 ? t->p[id] : id < P_E0 ? (int16_t)t->x[id - PROJ_NC6] : t->e[(id - P_E0) & 7u];
+    return id < PROJ_NC6 ? (int16_t)(pt_spare(id) ? t->p[id] & 0xFF : t->p[id]) : id < P_E0 ? (int16_t)t->x[id - PROJ_NC6] : t->e[(id - P_E0) & 7u];
 }
 UI_SMALL static void pt_set(proj_trk_t *t, uint32_t id, int32_t v)
 {
@@ -161,7 +165,7 @@ UI_SMALL static uint32_t proj_hash(const void *p, uint32_t n)   /* FNV-1a over n
     return s;
 }
 UI_SMALL static uint32_t proj_sum(const project_t *p) { return proj_hash(p, sizeof *p - 4u); }
-UI_SMALL static int proj_ok(const project_t *q) { return q->magic == PROJ_MAGIC && q->size == sizeof *q && q->sum == proj_sum(q); }
+UI_SMALL static int proj_ok(const project_t *q) { return (q->magic == PROJ_MAGIC || q->magic == PROJ_MAGIC_S) && q->size == sizeof *q && q->sum == proj_sum(q); }
 
 /* ---- old formats -> format 5 */
 /* an old step into a synth step (no level, no ratchet) */
@@ -457,6 +461,34 @@ static void drum_tw_get(const project_t *p)
     }
 }
 
+#define WX_MARK 0x5Au
+UI_SMALL static void wx_put(project_t *p)
+{
+    const uint8_t *b = (const uint8_t *)&wx;
+    uint32_t i, n = 0;
+    for (i = 0; i < NTRK * PROJ_NC6 && n <= sizeof wx; i++)
+        if (pt_spare(i % PROJ_NC6)) {
+            int16_t *v = &p->t[i / PROJ_NC6].p[i % PROJ_NC6];
+            *v = (int16_t)((*v & 0xFF) | (uint32_t)(n ? b[n - 1u] : WX_MARK) << 8);
+            n++;
+        }
+}
+static void wx_get(const project_t *p)                  /* (a song section: in the audio ISR) */
+{
+    uint8_t *b = (uint8_t *)&wx;
+    uint32_t i, n = 0;
+    for (i = 0; i < NTRK * PROJ_NC6 && n <= sizeof wx; i++)
+        if (pt_spare(i % PROJ_NC6)) {
+            uint32_t v = (uint16_t)p->t[i / PROJ_NC6].p[i % PROJ_NC6] >> 8;
+            if (n)
+                b[n - 1u] = (uint8_t)(v & 127u);
+            else if (v != WX_MARK) {
+                wx_defaults();                          /* a project of SLOOP's */
+                return;
+            }
+            n++;
+        }
+}
 UI_SMALL static void proj_capture(project_t *p)        /* what is playing now, as a project */
 {
     uint32_t i;
@@ -480,6 +512,7 @@ UI_SMALL static void proj_capture(project_t *p)        /* what is playing now, a
         memcpy(p->t[i].lock, trk[i].lock, sizeof trk[i].lock);
     }
     drum_tw_put(p);                                     /* (2.7) the drum sounds' TUNE and DECAY */
+    wx_put(p);
     p->sum = proj_sum(p);
 }
 
@@ -498,6 +531,7 @@ static void proj_apply(const project_t *p, int all)
     song.g[G_DRDLY] = (int16_t)clamp(p->drdly, GP[G_DRDLY].min, GP[G_DRDLY].max);   /* (a load and a section, as REV) */
     proj_tx_get(p);                                     /* GLO > TEXTURE (2.6): a load and a section */
     drum_tw_get(p);                                     /* (2.7) the drum sounds' TUNE and DECAY: a load and a section */
+    wx_get(p);
     for (k = 0; k < NTRK; k++) {
         track_t *t = &trk[k];
         const proj_trk_t *s = &p->t[k];
@@ -736,8 +770,13 @@ UI_SMALL static void autosave_resume(void)              /* power-on: the project
     if (!flash_ok)
         return;
     n = st_load(OBJ_AUTOSAVE, &proj_tmp, sizeof proj_tmp);
+    if (n < 4 || ((const project_t *)(const void *)&proj_tmp)->magic != PROJ_MAGIC)
+        return;                                /* SLOOP's own working project (left in the flash): WAVE starts with its own sounds */
     if (!proj_import(q, &proj_tmp, n))
         return;
+    for (n = 0; n < NPART && q->t[n].engine != 2u; n++) {}
+    if (n == NPART)
+        return;                                /* no WAVE sound in it: SLOOP's project, saved again by an earlier WAVE build */
     autosave_hash = q->sum;
     if (drch_seed && !(q->rsv[0] & 0x80u) && q->g[G_DRCH] >= 0 && q->g[G_DRCH] <= 16 && q->g[G_DRCH] != midi_set[3]) {
         midi_set[3] = (uint8_t)q->g[G_DRCH];          /* (2.6) updated from 2.5: GLO > DRUMS > CH as it was there (a
@@ -864,6 +903,60 @@ UI_SMALL static void persist_boot(void)                    /* before settings_in
 }
 
 UI_SMALL static int project_used(uint32_t slot) { return proj_ok(&proj_slot[slot & 3u]); }
+/* WAVE: sixteen places to save, as its prototype. 0..3 are SLOOP's projects; 4..15 flash objects of their own, read
+ * and written through proj_tmp (no copy in RAM) */
+static uint16_t wslot_seen, wslot_has;
+UI_SMALL static int wslot_used(uint32_t s)
+{
+    s &= 15u;
+    if (s < 4u)
+        return project_used(s);
+#if FELUCCA_FLASH
+    if (flash_ok && !((wslot_seen >> s) & 1u)) {
+        st_hdr_t h;
+        uint32_t o = OBJ_WSLOT0 + s - 4u;
+        int ok = (!st_head(o, 0, &h) && h.len == sizeof(project_t)) || (!st_head(o, 1, &h) && h.len == sizeof(project_t));
+        wslot_seen |= (uint16_t)(1u << s);
+        wslot_has = (uint16_t)((wslot_has & ~(1u << s)) | (ok ? 1u << s : 0u));
+    }
+#endif
+    return (wslot_has >> s) & 1u;
+}
+UI_SMALL static int wslot_save(uint32_t s)                       /* 1: saved */
+{
+    s &= 15u;
+    if (song.playing || transport_req)
+        return 0;
+    if (s < 4u) {
+        project_save(s);
+        return 1;
+    }
+#if FELUCCA_FLASH
+    proj_capture((project_t *)(void *)&proj_tmp);
+    if (flash_ok && !st_save(OBJ_WSLOT0 + s - 4u, &proj_tmp, sizeof(project_t))) {
+        wslot_seen |= (uint16_t)(1u << s), wslot_has |= (uint16_t)(1u << s);
+        return 1;
+    }
+#endif
+    return 0;
+}
+UI_SMALL static int wslot_load(uint32_t s)                       /* 1: opened */
+{
+    s &= 15u;
+    if (song.playing || transport_req || !wslot_used(s))
+        return 0;
+    if (s < 4u) {
+        project_load(s);
+        return 1;
+    }
+#if FELUCCA_FLASH
+    if (proj_import(&autosave_buf, &proj_tmp, st_load(OBJ_WSLOT0 + s - 4u, &proj_tmp, sizeof proj_tmp))) {
+        project_apply(&autosave_buf);
+        return 1;
+    }
+#endif
+    return 0;
+}
 
 #if FELUCCA_FLASH
 /* SLOOP 2.5: the settings object holds the SYN kits after persist_t (drum_synth.c dsu): firmware before 2.5 reads
