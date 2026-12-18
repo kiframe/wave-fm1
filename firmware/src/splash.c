@@ -71,7 +71,7 @@ UI_SMALL static void wave_splash(void)
     lcd_fill(0, 0, 240, 240, RGB(19, 19, 23));
     cv_begin(240, 80, RGB(19, 19, 23));
     cv_text(120 - text_w(&FONT_L, "wave") / 2, 0, &FONT_L, "wave", RGB(206, 104, 255));
-    cv_text(120 - text_w(&FONT_S, "0.5.1") / 2, 40, &FONT_S, "0.5.1", RGB(222, 219, 240));
+    cv_text(120 - text_w(&FONT_S, "0.5.2") / 2, 40, &FONT_S, "0.5.2", RGB(222, 219, 240));
     cv_text(120 - text_w(&FONT_S, "based on sloop and felucca") / 2, 60, &FONT_S, "based on sloop and felucca", RGB(120, 118, 134));
     cv_blit(0, 84);
 }

@@ -145,6 +145,7 @@ UI_SMALL static void studio_open(uint32_t scope)
  * click (seq.c): playing, recording starts at once; stopped, REC arms and the first note
  * starts the loop (or, in an empty project, a free take that REC closes: seq.c ft_close).
  * REC again stops recording / cancels the arm (playback continues). */
+static int wave_mine(void);
 UI_SMALL static void rec_toggle(void)
 {
     if (ft_owns_press())
@@ -154,6 +155,8 @@ UI_SMALL static void rec_toggle(void)
         return;
     }
     if (song.rec || rec_wait) {
+        if (ci_on)
+            transport_req = 1;          /* WAVE: REC again in the count-in: no count, no start */
         song.rec = 0;
         rec_wait = 0;
         ui_message("REC OFF");
@@ -162,8 +165,13 @@ UI_SMALL static void rec_toggle(void)
     arrangement_enabled = 0;
     if (song.playing)
         rec_begin();                    /* playing: record now */
-    else
+    else {
         rec_wait = 1;                   /* stopped: the first note starts it */
+        if (wave_mine()) {              /* WAVE, as its prototype: four beats counted, then it records */
+            rec_count = rec_tempo = 1;
+            transport_req = 1;
+        }
+    }
 }
 
 /* the loop position of track t: "bar.beat" in its pattern (1.1 .. ) */

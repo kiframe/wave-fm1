@@ -398,5 +398,6 @@ UI_SMALL static void wave_page(const track_t *t, const wv_part_t *a, uint32_t wo
         wview_draw(t, a, world, kn, env, wave_img(), now);
     wb.on = 0;
     wv_z = 256;
+    wave_count();
     wput();
 }

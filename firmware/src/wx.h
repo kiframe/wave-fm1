@@ -14,6 +14,7 @@ static const uint8_t WX_RACK[16] = {57, 95, 0, 0, 0, 0, 0, 64, 44, 25, 102, 0, 4
 static const uint8_t WX_FE[4][2] = {{0, 51}, {16, 60}, {48, 42}, {0, 51}};            /* pad, lead, bass, drums */
 static const uint8_t WX_PIECE[WD_N] = {0, 64, 64, 64, 102, 0, 0, 64, 20, 0, 51, 64};
 static wx_t wx;
+static volatile uint8_t wv_arp_drop;             /* PLAY stopped: the latched arps of every track let go (seq.c) */
 static uint8_t wv_keys_off, wv_djq = 40;         /* the keys belong to a page (ui_wmore.c): none sounds; LIVE's RESO */
 static void wx_rack(uint32_t trk, uint32_t kind)                 /* a sound loaded: its effects at rest */
 {

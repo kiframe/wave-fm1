@@ -9,7 +9,7 @@ WAVE is a fork of [SLOOP](https://github.com/isod89/sloop-fm1) by isod89, which 
 <p><img src="docs/wave/v0-1.png" width="240" alt="A pad"> <img src="docs/wave/v1-1.png" width="240" alt="A lead"> <img src="docs/wave/L1.png" width="240" alt="A bass"></p>
 <p><img src="docs/wave/m-seq1.png" width="240" alt="SEQ"> <img src="docs/wave/m-dseq.png" width="240" alt="SEQ on the drums"> <img src="docs/wave/m-scl.png" width="240" alt="ESCALA"></p>
 
-> **Status: 0.5.1, an early beta.** Tested on one FM-1 (see [Tested](#tested)). Install at your own risk. The words on the screen are in Spanish.
+> **Status: 0.5.2, an early beta.** Tested on one FM-1 (see [Tested](#tested)). Install at your own risk. The words on the screen are in Spanish.
 
 ## What it is
 
@@ -35,13 +35,14 @@ WAVE is a fork of [SLOOP](https://github.com/isod89/sloop-fm1) by isod89, which 
 | ENV | The envelope, then the filter |
 | GLO | LIVE: white keys 1..4 mute, 5..8 solo, 9..12 repeat the beat while held; KNOB 1..4 filter, resonance, echo, crush |
 | SAVE | Sixteen places on the white keys; SAVE again switches between saving and opening (stop first) |
-| REC | Record what you play. Held: clears the track; held on: clears all four. EDIT + OCT- undoes |
+| PLAY | Start and stop. Stopping also lets go the latched arpeggios of every track |
+| REC | Stopped: four beats counted in, then it records what you play. Held: clears the track; held on: clears all four. EDIT + OCT- undoes |
 
 Holding HOME still opens SLOOP's menu (lights, MIDI, USB).
 
 ## Install
 
-Download `wave-0.5.1.fwsc` from the [releases](../../releases) and install it with the installer of [The Firmware Hub](https://thefirmwarehub.com) or with `python3 tools/fm1_install.py wave-0.5.1.fwsc`. The package carries the update loader: you leave WAVE the same way, by installing any other firmware.
+Download `wave-0.5.2.fwsc` from the [releases](../../releases) and install it with the installer of [The Firmware Hub](https://thefirmwarehub.com) or with `python3 tools/fm1_install.py wave-0.5.2.fwsc`. The package carries the update loader: you leave WAVE the same way, by installing any other firmware.
 
 WAVE answers as `FM-1_73003`. It knows both flash chips (P25Q80 `0x856014` and UC25HQ80 `0xB36014`), as SLOOP 2.8.5 does.
 

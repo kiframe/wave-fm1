@@ -3418,7 +3418,7 @@ static void events_block(uint32_t n)
         if (i < NPART)
             engine_block(t);                          /* engine switch: fade, then switch (voice.c) */
         /* ARP turned off, or HOLD released with no key down: drop the latched chord */
-        if ((t->armp && !t->p[P_AMODE]) || (t->aholdp && !t->p[P_AHOLD] && !t->arp_phys)) {
+        if ((t->armp && !t->p[P_AMODE]) || (t->aholdp && !t->p[P_AHOLD] && !t->arp_phys) || (wv_arp_drop && t->nheld && !t->arp_phys)) {
             t->nheld = 0;
             if (!t->p[P_AMODE])
                 t->arp_phys = 0;
@@ -3429,6 +3429,7 @@ static void events_block(uint32_t n)
         t->armp = t->p[P_AMODE];
         t->aholdp = t->p[P_AHOLD];
     }
+    wv_arp_drop = 0;
     if (pr)
         arp_keep_req = 0;
     keyboard_block();

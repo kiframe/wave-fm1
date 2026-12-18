@@ -259,6 +259,15 @@ static const char *wave_rec(void)
     }
     return rec_wait ? "REC: TOCA" : song.rec || ft_on ? "REC" : 0;
 }
+/* the count-in: its beat, large over the figure, as the prototype's */
+static void wave_count(void)
+{
+    char b[2];
+    if (!ci_on)
+        return;
+    b[0] = (char)('1' + ci_u / BEAT_U % 4u), b[1] = 0;
+    wtxt(b, 95, 84, 72, WC_OR, 150, 0), wtxt(b, 96, 84, 72, WC_OR, 150, 0), wtxt(b, 97, 84, 72, WC_OR, 150, 0);
+}
 UI_SMALL static void wave_head(const track_t *t, uint32_t world, char kind, uint32_t on4)
 {
     uint16_t c = WC_AC[world];
@@ -479,6 +488,7 @@ UI_SMALL static int wave_screen(void)
     else
         wcan(39, 47, 163, 149);
     wave_figure(a, world, (char)kd, env, ph);
+    wave_count();
     wput();
     return 1;
 }

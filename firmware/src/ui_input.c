@@ -1273,8 +1273,11 @@ UI_SMALL static void ui_input(void)
                 break;
             }
 #endif
-            if (!ft_owns_press())                       /* (it closed or dropped a free take: seq.c) */
+            if (!ft_owns_press()) {                     /* (it closed or dropped a free take: seq.c) */
+                if (song.playing)
+                    wv_arp_drop = 1;                    /* WAVE: stopping silences the latched arps too */
                 transport_req = song.playing ? 2 : 1;
+            }
             break;
         case B_OCTDN:
         case B_OCTUP: {
