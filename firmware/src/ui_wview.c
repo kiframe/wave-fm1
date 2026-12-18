@@ -294,6 +294,8 @@ UI_SMALL static void wave_view(const track_t *t, const wv_part_t *a, uint32_t wo
         if (a && a->have)
             wview_draw(t, a, world, kd, env, v, now);
         wv_z = 256;
+        if (!i && wave_rec())                                    /* recording: said in the corner */
+            wtxt(wave_rec(), 228, 9, 7, WC_OR, 256, 1);
         if (i) {                                                 /* the foot: a message, the view's name, the knob that turns */
             for (k = 0; k < 4u; k++)
                 if (wv_k.at[k] && now - wv_k.at[k] < 1400u && (n == 4u || wv_k.at[k] > wv_k.at[n]))

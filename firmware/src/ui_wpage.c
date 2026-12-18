@@ -298,7 +298,10 @@ UI_SMALL static void wave_page(const track_t *t, const wv_part_t *a, uint32_t wo
             wtxt(ui.msg, 48, 20, 9, WC_HU, 256, 0);
         else {
             wtxt(pg >= WPG_SEQ ? WM_NAME[pg - WPG_SEQ] : pg ? WPG_NAME[pg - 1u] : WDR_N[wv_dp], 48, 20, 9, WC_HU, 256, 0);
-            wtxt(dr ? pg ? WDR_N[wv_dp] : z->name : PHASE_PRESETS[t->preset % WV_NPRE].name, 228, 20, pg == 6u || pg == 8u ? 6 : 8, WC_HU, 154, 1);
+            if (wave_rec())
+                wtxt(wave_rec(), 228, 20, 8, WC_OR, 256, 1);
+            else
+                wtxt(dr ? pg ? WDR_N[wv_dp] : z->name : PHASE_PRESETS[t->preset % WV_NPRE].name, 228, 20, pg == 6u || pg == 8u ? 6 : 8, WC_HU, 154, 1);
         }
         if (pg && pg < WPG_SEQ)
             for (i = 0; i < (pg < 8u ? 7u : 2u); i++) {

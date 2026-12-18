@@ -880,6 +880,13 @@ UI_SMALL static int layers_input(uint32_t note_edges, uint32_t *pressed, uint32_
     }
     for (l = LY_FX; l < LY_COUNT; l++) {
         uint32_t d = (fm1_in.buttons & ly_bit[l]) != 0u;
+        if ((l == LY_FX || l == LY_ROLL || l == LY_STEP || l == LY_SCALE || l == LY_MIX || l == LY_SONG) && ly_lock == LY_PLAY &&
+            ui.home && !ui.menu && !ui.confirm && wave_mine()) {
+            if (d && !down[l])                            /* a WAVE screen: its page at once, on the press; no SLOOP layer under a long press */
+                layer_tap(l);
+            down[l] = (uint8_t)d, used[l] = 1;
+            continue;
+        }
         if (d && !down[l]) {
             t0[l] = now;
             used[l] = (uint8_t)((eat & ly_bit[l]) != 0u);  /* (the press that unlocked: not a tap) */

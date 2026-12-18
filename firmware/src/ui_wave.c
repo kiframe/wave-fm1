@@ -249,6 +249,16 @@ UI_SMALL static void wave_figure(const wv_part_t *a, uint32_t world, char kind, 
         }
     }
 }
+/* recording, as the prototype says it: REC in orange where the sound's name goes; the count-in's beat; 0: not recording */
+static const char *wave_rec(void)
+{
+    static char b[8];
+    if (ci_on) {
+        b[0] = 'R', b[1] = 'E', b[2] = 'C', b[3] = ' ', b[4] = (char)('1' + ci_u / BEAT_U % 4u), b[5] = 0;
+        return b;
+    }
+    return rec_wait ? "REC: TOCA" : song.rec || ft_on ? "REC" : 0;
+}
 UI_SMALL static void wave_head(const track_t *t, uint32_t world, char kind, uint32_t on4)
 {
     uint16_t c = WC_AC[world];
@@ -265,7 +275,10 @@ UI_SMALL static void wave_head(const track_t *t, uint32_t world, char kind, uint
         wtxt(WV_WORLD_N[world], 48, 20, 9, WC_HU, 256, 0);
         if (world)                                               /* the accents of GALPON and LATEX */
             k = (48 << 8) + (world == 1u ? 4 : 1) * 2304 + 384, wl(k + 256, (18 << 8), k + 640, (16 << 8), WC_HU, 256);
-        wtxt(N_WV_TAB[(uint32_t)t->p[P_E0] % WV_NT], 228, 20, 9, WC_HU, 200, 1);
+        if (wave_rec())
+            wtxt(wave_rec(), 228, 20, 9, WC_OR, 256, 1);
+        else
+            wtxt(N_WV_TAB[(uint32_t)t->p[P_E0] % WV_NT], 228, 20, 9, WC_HU, 200, 1);
     }
     for (i = 0; i < NTRK; i++) {                                 /* the four tracks, in their world's colour */
         const track_t *q = &trk[i];
@@ -330,7 +343,11 @@ UI_SMALL static int wave_home(void)
         return 1;
     }
     wv_pg = 0;
-    wv_view = ui.home && wv_view ? 0u : (uint8_t)wave_img();     /* the picture, the wave with its knobs, round (never SLOOP's TRACKS) */
+    {
+        static uint8_t up;                                       /* at power-on: the wave with its knobs, not the picture */
+        wv_view = !up || (ui.home && wv_view) ? 0u : (uint8_t)wave_img();
+        up = 1;
+    }     /* the picture, the wave with its knobs, round (never SLOOP's TRACKS) */
     wv_view_at = fm1_ms, wv_name = 0;
     ui.home = 1, vis_on = 0, ui.entry_open = 0, ui.hot_t = 0, song.seq_mode = 0, ui.force = 1;
     return 1;
@@ -359,6 +376,12 @@ UI_SMALL static int wave_screen(void)
     if (!wave_mine()) {                    /* another track, another engine: SLOOP's TRACKS */
         go_home();
         return 0;
+    }
+    {
+        static uint8_t was;                                      /* REC on or off, each beat of the count-in: the head again */
+        uint8_t st = (uint8_t)(ci_on ? 4u + ci_u / BEAT_U % 4u : rec_wait ? 1u : song.rec || ft_on ? 2u : 0u);
+        if (st != was)
+            was = st, ui.force = 1;
     }
     fresh = !wv_shown || ui.force;
     if (fresh && !wv_view && !wv_pg && p < NPART) {
