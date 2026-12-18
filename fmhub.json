@@ -9,5 +9,7 @@
   "image": "docs/wave/card.png",
   "color": "#CE68FF",
   "sounds": "own: wavetables and drums made by its tools; CC0: Versilian Studios VSCO-2 CE and VCSL, Sonic Pi (SLOOP's sample sets); licensed: Greg Sullivan Wurlitzer EP200, CC BY 3.0",
+  "play": "https://kiframe.github.io/wave-fm1/emu/",
+  "cheat": "https://kiframe.github.io/wave-fm1/manual/",
   "verify": "hub-368fbf5d"
 }

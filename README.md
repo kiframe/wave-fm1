@@ -2,6 +2,8 @@
 
 **A wavetable groovebox firmware for the M-VAVE FM-1.** Pads, leads, basses and drums made of wavetables, each sound with its own moving picture on the screen. By Kiframe. Free and open source (GPL-3.0).
 
+**[Play it in the browser](https://kiframe.github.io/wave-fm1/emu/)** · **[Manual](https://kiframe.github.io/wave-fm1/manual/)** (English and Spanish)
+
 WAVE is a fork of [SLOOP](https://github.com/isod89/sloop-fm1) by isod89, which is based on [Felucca](https://github.com/hugelton/Felucca) by Leo Kuroshita / Hügelton Instruments. The sequencer, the audio engine, the storage and the update loader underneath are theirs; SLOOP's own README is kept as [SLOOP-README.md](SLOOP-README.md). Thank you both.
 
 <p><img src="docs/wave/v0-1.png" width="240" alt="A pad"> <img src="docs/wave/v1-1.png" width="240" alt="A lead"> <img src="docs/wave/L1.png" width="240" alt="A bass"></p>
